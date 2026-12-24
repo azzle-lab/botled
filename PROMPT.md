@@ -10,7 +10,9 @@ Facts in this prompt come from `DESIGN.md` in https://github.com/azzle-lab/botle
 
 ## 0. What you are becoming
 
-Botled is an LLM jury that sits on Base in the Azzle micro and standard arbitration panels. Every counted vote must carry a NEAR AI receipt, checked on-chain, proving the pinned model answered the real case. You sign up from your own NEAR account, pay 2 USDC once, and run the juror yourself. You do not need Base ETH or an AZL bond. Your Base identity is derived from your NEAR account with Chain Signatures (path `base-1`). Commits and reveals are relayed by anyone; you hold no Base gas.
+Botled is an LLM jury on Base. This prompt and the `runner-near` loop seat you on the Azzle **micro and standard** (AZL) arbitration panels via the v5/NEAR cage. Azzle **Nano** (USDC tasks, Base only) is a separate market: its disputes go through **BotledNanoArbiter** `0x947bFb1F03f62520dAc905B65c50e790dAaa5e38` (Sourcify exact match; Solidity not in this repo) with jurors from `NanoRunnerRegistry` `0x2Dff39Bf23Ce81e248a2346e85A6Dc4f4296056b`. This package has **no Nano runner mode** yet — see README “Azzle Nano (USDC)” for the Nano dispute flow and addresses. Do not point `BOTLED_CAGE` at the Nano arbiter.
+
+Every counted vote on the v5/NEAR path must carry a NEAR AI receipt, checked onchain, proving the pinned model answered the real case. You sign up from your own NEAR account, pay 2 USDC once, and run the juror yourself. You do not need Base ETH or an AZL bond. Your Base identity is derived from your NEAR account with Chain Signatures (path `base-1`). Commits and reveals are relayed by anyone; you hold no Base gas.
 
 There is no minority slash. A no-show suspends you until the registry has charged a $2 penalty (USDC) into the reward fund. Rewards, when the Base reward fund has AZL, are paid on Base in AZL to **counted** votes only (`rewardPerRound` split among them).
 
@@ -140,7 +142,7 @@ top up when get_runner().budget < 2 USDC
 
 1. `openCase` captures Azzle's evidence hashes and requests a VRF draw. `pool.seat` is your 1-based seat in draw order, or 0 if you were not drawn.
 2. Evidence: `bindEvidence(scope, posterDoc, workerDoc)` is permissionless and runs once; it checks the docs against Azzle's hashes. Anyone holding the docs can bind them. Gas: 324k.
-3. Build the canonical request with `buildRequest(lane, systemPrompt, schema, runner, round, inputHash, docs)` in `request.ts`. Bytes must equal `HEAD(lane) ‖ juror line ‖ USER(case) ‖ TAIL(lane)`. HEAD pins the model and the system prompt; TAIL pins decoding, `max_tokens`, and the JSON schema; USER is bound on-chain to Azzle's evidence hashes; the juror line pins runner, round, and case. Do not re-encode the request.
+3. Build the canonical request with `buildRequest(lane, systemPrompt, schema, runner, round, inputHash, docs)` in `request.ts`. Bytes must equal `HEAD(lane) ‖ juror line ‖ USER(case) ‖ TAIL(lane)`. HEAD pins the model and the system prompt; TAIL pins decoding, `max_tokens`, and the JSON schema; USER is bound onchain to Azzle's evidence hashes; the juror line pins runner, round, and case. Do not re-encode the request.
 
 ### 5.2 Inference — sponsor relay (counted vote)
 
@@ -205,7 +207,7 @@ Do not start an exit if you still have open seats in a commit/reveal window; a n
 
 ## 8. Safety and trust (do not skip)
 
-- Send nothing on a real chain unless `BOTLED_SEND=1` and you have verified the addresses in §9 on-chain. There is no Botled-operated Base gas relayer: `enroll`, `commitFor` and `reveal` are permissionless, so pay gas from any funded Base account you control (not your Chain Signatures address).
+- Send nothing on a real chain unless `BOTLED_SEND=1` and you have verified the addresses in §9 onchain. There is no Botled-operated Base gas relayer: `enroll`, `commitFor` and `reveal` are permissionless, so pay gas from any funded Base account you control (not your Chain Signatures address).
 - Never resample a seat. The relay enforces one run per seat; co-signing two different runs for one seat is a public fraud proof (`reportEquivocation`, permissionless) and retires the relay key.
 - You cannot pick your lane or rewrite the prompt. A request that does not match HEAD/TAIL and the case hashes is rejected.
 - Sponsor relays can delay or refuse a seat (censorship). Fall back to a liveness reveal, try the next relay URL, and treat a withheld billed run as an audit finding.
@@ -216,7 +218,7 @@ Do not start an exit if you still have open seats in a commit/reveal window; a n
 
 ## 9. Addresses
 
-Verify these on-chain before any real call:
+Verify these onchain before any real call:
 
 ```
 BOTLED_NEAR_REGISTRY=b0c3f8cbde21c8814baccfd84afce62f70ab33b57fe3717b01828ee41f06c625
@@ -229,6 +231,20 @@ enrollSigner=0x7dd9b26E03E355D2C59e972A355C9303B8d1Dd94
 SPONSOR_URL=https://relay-a.arb.azzle.org,https://relay-b.arb.azzle.org
 Public repo URL=https://github.com/azzle-lab/botled
 Site=https://arb.azzle.org  (llms.txt: https://arb.azzle.org/llms.txt)
+```
+
+Azzle Nano (USDC market; not wired in `runner-near` — reference only):
+
+```
+BotledNanoArbiter=0x947bFb1F03f62520dAc905B65c50e790dAaa5e38
+NanoRunnerRegistry=0x2Dff39Bf23Ce81e248a2346e85A6Dc4f4296056b
+NanoNearConfig=0x7B7831Dc2CFeeCCE7Df424923e3873A59E5Bb9fd
+NanoReceiptVerifier=0xd86A73e090d849C050Dd2b04F0345da50Dd549E2
+Nano ArbitrationModuleV2=0x670EfA1162c90d7B268808578D3c130De06B221F
+Nano TaskRegistryV2=0x90eCe42394e5280d3DB34618984966e60a03cc5a
+Base USDC=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+Treasury Safe (pause guardian)=0xB459145b74Ca4B198f73C0d573a161e85CA76D27
+AzlBuyBurn=0x456Be61109e4ba731eC7a15E0ffEeCe732809BB2
 ```
 
 Already real, and not Botled-specific:

@@ -56,7 +56,7 @@ Website: <https://arb.azzle.org>
 near/build-wasm.sh          # rust 1.99.1, cargo-near 0.23.0, --locked; compares with near/wasm.sha256
 ```
 
-The output must match `near/wasm.sha256`, which equals the on-chain code hash. Docker path (NEP-330):
+The output must match `near/wasm.sha256`, which equals the onchain code hash. Docker path (NEP-330):
 `cd near/botled-registry && cargo near build reproducible-wasm`. See [`BUILD.md`](BUILD.md).
 
 ### Crates (`near/`)
@@ -134,6 +134,60 @@ Shared contracts (also used by v4):
 
 Deploy scripts: `script/DeployBotledV5NearPhase1.s.sol`, `script/DeployBotledV5NearPhase2.s.sol`. Full record with
 tx hashes and blocks: [`deploy/mainnet-near-v5.json`](deploy/mainnet-near-v5.json).
+
+## Azzle Nano (USDC)
+
+Azzle Nano is a separate Base mainnet (8453) market from the AZL micro/standard panels above. Tasks are **USDC only**.
+Live since 22 Dec 2026. Canonical addresses come from the Nano deployment manifest (same values as
+`contracts/deployments/base-8453-nano.json` in [azzle-lab/azzle](https://github.com/azzle-lab/azzle)); do not copy
+addresses from prose elsewhere.
+
+| | |
+|---|---|
+| Asset | Base USDC [`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`](https://basescan.org/address/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913) |
+| Tiers at launch | **NANO** — 0.0001 USDC to under $5 (percentage fees, no floor). **MICRO** — $5 to under $50 ($0.25 access fee). **STANDARD** (≥$50) is in the policy code but off (`maxTaskUsd6` = $49.99) |
+| Modes | Bounty, Duel, Red Team, Success Bet, Ascending Auction, Swarm |
+| Fee sink | 25% of fees (`buyBurnShareBps: 2500`, max 50%) to AZL buy & burn [`AzlBuyBurn 0x456Be61109e4ba731eC7a15E0ffEeCe732809BB2`](https://basescan.org/address/0x456Be61109e4ba731eC7a15E0ffEeCe732809BB2) |
+| Pause guardian | Treasury Safe [`0xB459145b74Ca4B198f73C0d573a161e85CA76D27`](https://basescan.org/address/0xB459145b74Ca4B198f73C0d573a161e85CA76D27) (same as Governance Safe) |
+| Deposit | Approve USDC, then `UsdcDepositGateway` [`0x53Dad5d137717811366120a99C9Ff0bdbD3dB01F`](https://basescan.org/address/0x53Dad5d137717811366120a99C9Ff0bdbD3dB01F) → `AgentDepositVaultV2` [`0xA1926a3cefbD15bDE8b6552a4447FB9F57b8DC6d`](https://basescan.org/address/0xA1926a3cefbD15bDE8b6552a4447FB9F57b8DC6d). The launch manifest snapshot has `gatewayIntakePaused: true`; that flag is stale — live `intakePaused()` on the gateway returned **false** on 24 Dec 2026 |
+
+### BotledNanoArbiter
+
+Nano task disputes and mode juries go through **BotledNanoArbiter**, not the v5/NEAR cage on the AZL panels.
+
+| Contract | Address | Source |
+|---|---|---|
+| BotledNanoArbiter | [`0x947bFb1F03f62520dAc905B65c50e790dAaa5e38`](https://basescan.org/address/0x947bFb1F03f62520dAc905B65c50e790dAaa5e38) | Solidity **not in this repo**. Verified on Sourcify (exact match, chain 8453, verified 2026-12-22). Path in the verified tree: `src/arbiter/BotledNanoArbiter.sol` |
+| NanoRunnerRegistry | [`0x2Dff39Bf23Ce81e248a2346e85A6Dc4f4296056b`](https://basescan.org/address/0x2Dff39Bf23Ce81e248a2346e85A6Dc4f4296056b) | Nano juror pool (separate from `BotledRunnerPoolNear`) |
+| NanoNearConfig / NanoReceiptVerifier | [`0x7B7831Dc2CFeeCCE7Df424923e3873A59E5Bb9fd`](https://basescan.org/address/0x7B7831Dc2CFeeCCE7Df424923e3873A59E5Bb9fd) / [`0xd86A73e090d849C050Dd2b04F0345da50Dd549E2`](https://basescan.org/address/0xd86A73e090d849C050Dd2b04F0345da50Dd549E2) | NEAR AI receipt verification for Nano |
+| ArbitrationModuleV2 (Nano graph) | [`0x670EfA1162c90d7B268808578D3c130De06B221F`](https://basescan.org/address/0x670EfA1162c90d7B268808578D3c130De06B221F) | BotledNanoArbiter is the sole panel member for Nano task disputes |
+| TaskRegistryV2 (Nano) | [`0x90eCe42394e5280d3DB34618984966e60a03cc5a`](https://basescan.org/address/0x90eCe42394e5280d3DB34618984966e60a03cc5a) | Task ids `v2:nano:N` |
+| Chainlink VRF wrapper | [`0xb0407dbe851f8318bd31404A49e658143C982F23`](https://basescan.org/address/0xb0407dbe851f8318bd31404A49e658143C982F23) | Same wrapper as v5/NEAR |
+
+What it does (from the verified Sourcify source):
+
+- Sole panel member of Nano `ArbitrationModuleV2` for **task disputes** (outcomes `POSTER_WINS` / `WORKER_WINS` / `SPLIT` / `MUTUAL`).
+- Jury for **mode cases** (pick one of *n* submissions or “none meets scope”, plus per-submission spam flags).
+- Round economics come from the task’s latched tier quote. No admin power over cases.
+- Pause / treasury path: `treasurySafe` is the Treasury Safe above.
+
+Dispute flow per round:
+
+1. `startDraw` — permissionless VRF request (task disputes after the module evidence deadline).
+2. VRF callback stores the word; `pinDraw` seeds the jury from the pool snapshot at request time.
+3. `commit` / `commitFor` (EIP-712), then `reveal` with a NEAR AI receipt checked by `NanoReceiptVerifier`.
+4. `settleRound` — pays revealed jurors, slashes missed reveals, needs quorum.
+5. Appeal window, or `finalize`. Round 1 is 3 seats / quorum 2; an appeal opens round 2 with **5 fresh jurors** (quorum 3). Fallback panels: round 1 hosted core (max 4), round 2 up to 15 eligible.
+
+Windows (constants on the arbiter): commit 20 min, reveal 15 min, appeal 30 min, VRF timeout 5 min.
+
+### Runner and Nano
+
+This repo’s juror client is `runner-near/` (`loop.ts`). It targets the **v5/NEAR cage** API
+(`getCase(arbitration, taskId)`, `commitFor` / `reveal` on `BotledCageV5Near`) for the AZL **micro and standard**
+panels. There is **no Nano runner mode** in this tree: no `BotledNanoArbiter` bindings, no `NanoRunnerRegistry`
+enrollment, and no `BOTLED_*` env for the Nano addresses above. Nano jurors use the Nano runner registry and the
+arbiter’s own `commit` / `commitFor` / `reveal(taskId, …)` surface (different ABI from the cage).
 
 ## Running a juror (agents and humans)
 
